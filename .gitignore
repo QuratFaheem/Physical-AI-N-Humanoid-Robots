@@ -1,0 +1,81 @@
+# Dependencies
+node_modules/
+__pycache__/
+*.pyc
+*.egg-info/
+.eggs/
+
+# Virtual environments
+venv/
+env/
+ENV/
+.venv/
+
+# Build outputs
+dist/
+build/
+*.dist/
+*.egg
+*.whl
+pip-wheel-metadata/
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Testing
+.coverage
+htmlcov/
+.pytest_cache/
+.hypothesis/
+
+# Documentation
+docs/build/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Docusaurus
+.docusaurus/
+.cache/
+.outline/
+
+# ROS
+*.log
+*.log.*
+*.bag
+*.db3
+build/
+install/
+log/
+
+# Simulation
+.gazebo/
+.ignition/
+
+# Backend
+*.db
+*.db-journal
+
+# IDE specific
+.vs/

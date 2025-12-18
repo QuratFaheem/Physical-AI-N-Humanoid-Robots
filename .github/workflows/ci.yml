@@ -1,0 +1,63 @@
+name: CI Checks
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        node-version: [18.x, 20.x]
+        python-version: [3.11.x]
+
+    steps:
+    - uses: actions/checkout@v3
+    
+    - name: Set up Python ${{ matrix.python-version }}
+      uses: actions/setup-python@v4
+      with:
+        python-version: ${{ matrix.python-version }}
+        
+    - name: Set up Node.js ${{ matrix.node-version }}
+      uses: actions/setup-node@v3
+      with:
+        node-version: ${{ matrix.node-version }}
+        
+    - name: Install Python dependencies
+      run: |
+        cd backend
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+        
+    - name: Install Node.js dependencies
+      run: |
+        cd docs
+        npm ci
+        
+    - name: Run Python linters
+      run: |
+        cd backend
+        pip install black flake8 isort
+        black --check src/
+        flake8 src/
+        isort --check-only src/
+        
+    - name: Run Node.js linters
+      run: |
+        cd docs
+        npm run lint
+        
+    - name: Test Docusaurus build
+      run: |
+        cd docs
+        npm run build
+        
+    - name: Run Python tests
+      run: |
+        cd backend
+        python -m pytest tests/ -v

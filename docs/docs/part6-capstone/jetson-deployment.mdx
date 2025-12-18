@@ -1,0 +1,304 @@
+# Edge Deployment on Jetson
+
+This chapter documents the deployment of the Physical AI system on NVIDIA Jetson edge devices for real-world execution. The Jetson platform provides an excellent balance of computational power and energy efficiency for autonomous humanoid robots.
+
+## Supported Jetson Platforms
+
+The system is designed to run on the following NVIDIA Jetson platforms:
+
+- **Jetson Orin Nano**: Recommended for applications with moderate compute requirements
+- **Jetson Orin NX**: For applications requiring higher compute performance
+- **Jetson AGX Orin**: For demanding applications with multiple sensors/complex AI
+
+### Hardware Specifications
+
+| Platform | CPU | GPU | RAM | Recommended Use Case |
+|----------|-----|-----|-----|---------------------|
+| Jetson Orin Nano | 6-core ARM Cortex-A78AE | 1024-core NVIDIA Ampere | 4-8GB LPDDR5X | Basic locomotion and simple manipulation |
+| Jetson Orin NX | 8-core ARM Cortex-A78AE | 1024-core NVIDIA Ampere | 8-16GB LPDDR5X | Full locomotion and manipulation |
+| Jetson AGX Orin | 12-core ARM Cortex-X2 | 2048-core NVIDIA Ampere | 16-32GB LPDDR5X | Vision-Language-Action with full autonomy |
+
+## Prerequisites
+
+Before deploying to Jetson:
+
+1. **JetPack SDK**: Install JetPack 5.x with CUDA support
+2. **ROS 2**: Install Humble Hawksbill distribution
+3. **Python**: Ensure Python 3.11+ is available
+4. **Docker**: Install Docker with NVIDIA container toolkit
+
+### JetPack Installation
+
+1. Download NVIDIA SDK Manager
+2. Connect your Jetson device and select JetPack 5.x
+3. Ensure CUDA, OpenCV, and other vision libraries are included
+4. Complete the installation and reboot
+
+### ROS 2 Installation
+
+```bash
+# Add ROS 2 apt repository
+sudo apt update && sudo apt install -y curl gnupg lsb-release
+curl -sSL https://raw.githubusercontent.com/ros/rosdistro/master/ros-keyring.gpg | sudo apt-key add -
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/lib/curl_key.gpg] http://packages.ros.org/ros2/ubuntu $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/ros2.list > /dev/null
+
+# Install ROS 2 Humble
+sudo apt update
+sudo apt install -y ros-humble-ros-base
+sudo apt install -y python3-rosdep python3-rosinstall python3-rosinstall-generator python3-build
+
+# Initialize rosdep
+sudo rosdep init
+rosdep update
+```
+
+## Deployment Architecture
+
+The deployment architecture on Jetson follows these principles:
+
+1. **ROS 2 Core**: Runs all core robotics functionality
+2. **Perception**: Handles sensor processing using CUDA acceleration
+3. **Planning**: Executes task planning and path planning
+4. **Control**: Low-level control loops for stability
+5. **Communication**: Interfaces with cloud services when available
+
+### Containerized Deployment
+
+The system is designed to run in Docker containers optimized for Jetson:
+
+```dockerfile
+FROM nvcr.io/nvidia/ros:humble-desktop-l4t-r35.4.1
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    python3-pip \
+    python3-dev \
+    build-essential \
+    libssl-dev \
+    libffi-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Set up Python environment
+COPY requirements.txt .
+RUN pip3 install --no-cache-dir -r requirements.txt
+
+# Copy application code
+COPY . /app
+WORKDIR /app
+
+# Set environment variables
+ENV PYTHONPATH=/app/src:$PYTHONPATH
+ENV ROS_DOMAIN_ID=1
+
+# Start ROS 2 nodes
+CMD ["ros2", "launch", "physical_ai", "jetson_deployment.launch.py"]
+```
+
+## Deployment Process
+
+### 1. Prepare the Deployment Package
+
+First, create a deployment package with all required components:
+
+```bash
+# Create deployment directory
+mkdir jetson_deployment
+cd jetson_deployment
+
+# Include required components
+cp -r ../backend/src ./backend/
+cp -r ../simulation/src ./simulation/
+cp -r ../ros_packages ./ros_packages/
+
+# Create deployment script
+cat > deploy.sh << 'EOF'
+#!/bin/bash
+
+# Jetson deployment script
+
+# Setup ROS 2 environment
+source /opt/ros/humble/setup.bash
+source ./install/setup.bash
+
+# Build the workspace
+colcon build --packages-select humanoid_controller perception_pipeline navigation_pipeline
+
+# Run the deployment
+ros2 launch jetson_deployment main.launch.py
+EOF
+
+chmod +x deploy.sh
+```
+
+### 2. Transfer to Jetson Device
+
+Transfer the deployment package to your Jetson device using scp or direct connection:
+
+```bash
+scp -r jetson_deployment user@jetson-ip:/home/user/
+```
+
+### 3. Install Dependencies on Jetson
+
+On the Jetson device, install all required dependencies:
+
+```bash
+cd jetson_deployment
+
+# Install Python dependencies
+pip3 install -r backend/requirements.txt
+
+# Install system dependencies (if not already installed)
+sudo apt update
+sudo apt install -y libgazebo11-dev ros-humble-gazebo-ros-pkgs
+```
+
+### 4. Build and Test
+
+Build the ROS packages and test the system:
+
+```bash
+# Source ROS environment
+source /opt/ros/humble/setup.bash
+
+# Build the workspace
+colcon build --symlink-install
+
+# Source the built packages
+source install/setup.bash
+
+# Test basic functionality
+ros2 run humanoid_controller test_connection
+```
+
+## Performance Optimization for Jetson
+
+### 1. Compute Mode Configuration
+
+Set Jetson to the appropriate compute mode:
+
+```bash
+# Check current status
+sudo nvpmodel -q
+
+# Set to maximum performance mode (if power allows)
+sudo nvpmodel -m 0  # For AGX Orin
+sudo nvpmodel -m 1  # For Orin NX/Nano
+```
+
+### 2. Power Management
+
+Configure power management for consistent performance:
+
+```bash
+# For systems with active cooling
+sudo jetson_clocks
+```
+
+### 3. Memory Management
+
+Optimize memory usage for real-time performance:
+
+```bash
+# Increase shared memory size (in /boot/firmware/bootargs)
+# Add: "cgroup_enable=memory cgroup_memory=1"
+
+# Check memory allocation
+free -h
+```
+
+## Real-World Deployment Considerations
+
+### Safety Protocols
+
+When deploying to a physical robot:
+
+1. Implement hardware emergency stops
+2. Ensure software safety limits
+3. Test all motions in simulation first
+4. Have a human operator ready to intervene
+
+### Environmental Factors
+
+Consider these environmental factors:
+
+- **Temperature**: Jetson can get hot during intensive computation
+- **Power**: Ensure adequate battery life for operations
+- **Connectivity**: Plan for scenarios with limited network access
+- **Space**: Account for physical constraints in movement
+
+### Maintenance and Updates
+
+- Implement remote monitoring capabilities
+- Plan for over-the-air updates
+- Include logging for debugging deployed systems
+
+## Troubleshooting
+
+### Common Issues
+
+1. **Insufficient Memory**: Reduce model complexity or increase swap space
+2. **Thermal Throttling**: Improve cooling or reduce compute intensity
+3. **Real-time Performance**: Optimize code or increase CPU priority
+4. **Sensor Synchronization**: Check clock synchronization between components
+
+### Debugging Tools
+
+Use these tools for debugging on Jetson:
+
+```bash
+# Monitor system resources
+sudo tegrastats
+
+# Monitor ROS 2 topics
+source install/setup.bash
+ros2 topic list
+ros2 topic echo /sensor_data
+
+# Check Docker containers
+docker stats
+```
+
+## Performance Benchmarks
+
+### Typical Performance on Jetson Orin NX
+
+- **Perception Pipeline**: 30 FPS with multiple sensors
+- **Motion Planning**: 10 Hz update rate
+- **Control Loops**: 100+ Hz for joint control
+- **AI Inference**: 5-15 FPS for complex models
+
+### Power Consumption
+
+- **Idle**: ~10W
+- **Normal Operation**: 20-40W
+- **High Compute Load**: Up to 70W (varies by model)
+
+## Security Considerations
+
+- Use encrypted communication for cloud services
+- Implement proper authentication for remote access
+- Regular security updates for base OS
+- Firewall configuration to limit network access
+
+## Scaling for Production
+
+For production deployments:
+
+1. Implement comprehensive logging
+2. Add health monitoring and alerts
+3. Create backup and recovery procedures
+4. Plan for fleet management if multiple robots
+
+## Conclusion
+
+Deploying the Physical AI system to Jetson devices enables real-world applications of the technology developed throughout this book. The combination of NVIDIA's AI capabilities and ROS 2's robotics framework provides a powerful platform for embodied AI applications.
+
+With proper testing and safety protocols, these systems can operate reliably in real-world environments, bringing the concepts from simulation to physical reality.
+
+### Exercises
+
+1. Deploy the system to a Jetson device and run basic locomotion
+2. Test the system under different computational loads
+3. Implement a monitoring dashboard for the deployed system
+4. Create an automated deployment script for multiple Jetson devices
